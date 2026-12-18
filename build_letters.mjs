@@ -19,7 +19,16 @@ export const SHAPES = {
   B: [[[0, 1], [0, 0], [.45, 0], ...arc(.45, .24, .3, .24, Math.PI / 2, -Math.PI / 2, 8).slice(1), [0, .48]], [[0, .48], [.5, .48], ...arc(.5, .74, .35, .26, Math.PI / 2, -Math.PI / 2, 8).slice(1), [0, 1]]],
 };
 // letters of three streets, found apart: two that meet and a third touching both
-const THREE = { A: [[[0, 1], [.5, 0]], [[.5, 0], [1, 1]], [[.22, .62], [.78, .62]]], K: [[[0, 0], [0, 1]], [[.8, 0], [0, .55]], [[0, .55], [.8, 1]]] };
+const THREE = { A: [[[0, 1], [.5, 0]], [[.5, 0], [1, 1]], [[.22, .62], [.78, .62]]], K: [[[0, 0], [0, 1]], [[.8, 0], [0, .55]], [[0, .55], [.8, 1]]],
+  // R and B: an upright with one or two bowls on its right, and the leg of the R
+  R: [[[0, 0], [0, 1]], [[0, 0], [.4, 0], ...arc(.4, .26, .35, .26, Math.PI / 2, -Math.PI / 2, 10).slice(1), [0, .52]], [[.3, .52], [.8, 1]]],
+  B: [[[0, 0], [0, 1]], [[0, 0], [.4, 0], ...arc(.4, .24, .3, .24, Math.PI / 2, -Math.PI / 2, 10).slice(1), [0, .48]], [[0, .48], [.45, .48], ...arc(.45, .74, .35, .26, Math.PI / 2, -Math.PI / 2, 10).slice(1), [0, 1]]] };
+// LETTERS=QRB node build_letters.mjs: look for these letters only and keep the others of data/letters.json as they are
+const ONLY = process.env.LETTERS ? new Set(process.env.LETTERS) : null;
+// for trying: CITIES=praha,brno to look at a few cities, LOOSE=.05 to widen every threshold and see what stands just outside
+const CITIES = process.env.CITIES ? new Set(process.env.CITIES.split(',')) : null, LOOSE = +process.env.LOOSE || 0;
+// finds that pass the measure but do not read as the letter, judged by eye (18.12.2026): the measure cannot tell them apart
+export const REJECTED = new Set(['praha/Lovosická × Prosek', 'praha/Dejvice × K Matěji', 'brno/náměstí SNP × Černá Pole']);
 const KEEP = 6, N = 32;
 const len = P => { let s = 0; for (let i = 1; i < P.length; i++) s += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); return s; };
 const resample = (P, n) => { const D = [0]; for (let i = 1; i < P.length; i++) D.push(D[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); const L = D.at(-1), o = []; let j = 1; for (let k = 0; k < n; k++) { const s = L * k / (n - 1); while (j < P.length - 1 && D[j] < s) j++; const f = (s - D[j - 1]) / (D[j] - D[j - 1] || 1); o.push([P[j - 1][0] + (P[j][0] - P[j - 1][0]) * f, P[j - 1][1] + (P[j][1] - P[j - 1][1]) * f]); } return o; };
@@ -33,8 +42,12 @@ export const far = (A, B) => Math.min(greedy(A, B), greedy(B, A));
 // a cloud alone lets the bar of an A hide inside its legs, and a Λ passes for an A
 const M = 16, inBox = (S, b) => { const s = Math.max(b[2] - b[0], b[3] - b[1]) || 1; return S.map(P => resample(P, M).map(([x, y]) => [(x - (b[0] + b[2]) / 2) / s, (y - (b[1] + b[3]) / 2) / s])); };
 const dl = (A, B) => { let a = 0, b = 0; for (let i = 0; i < M; i++) { a += Math.hypot(A[i][0] - B[i][0], A[i][1] - B[i][1]); b += Math.hypot(A[i][0] - B[M - 1 - i][0], A[i][1] - B[M - 1 - i][1]); } return Math.min(a, b) / M; };
+// a closed stroke (the ring of a Q) has no start: a street loop is compared from every point of it (the last point repeats the first)
+const shut = P => Math.hypot(P[0][0] - P.at(-1)[0], P[0][1] - P.at(-1)[1]) < .05;
+const dring = (A, B) => { const n = M - 1; let best = 1e9; for (let s = 0; s < n; s++) for (const dir of [1, -1]) { let d = 0; for (let i = 0; i < n; i++) { const q = B[((s + dir * i) % n + n) % n]; d += Math.hypot(A[i][0] - q[0], A[i][1] - q[1]); } best = Math.min(best, d / n); } return best; };
+const dd = (A, B) => shut(B) ? dring(A, B) : dl(A, B);
 /** How far strokes are from a letter of as many strokes, best pairing of strokes. */
-export const strokesFar = (S, T) => { const A = inBox(S, box(S.flat())), B = inBox(T, box(T.flat())); const perm = A.length === 2 ? [[0, 1], [1, 0]] : [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]; return Math.min(...perm.map(p => p.reduce((s, j, i) => s + dl(A[i], B[j]), 0) / p.length)); };
+export const strokesFar = (S, T) => { const A = inBox(S, box(S.flat())), B = inBox(T, box(T.flat())); const perm = A.length === 2 ? [[0, 1], [1, 0]] : [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]; return Math.min(...perm.map(p => p.reduce((s, j, i) => s + dd(A[i], B[j]), 0) / p.length)); };
 const TPL = Object.fromEntries(Object.entries(SHAPES).map(([k, v]) => [k, cloud(v)]));
 // a one-stroke street piece is compared point by point (faster, and it keeps an L from passing for a J); a closed letter starts anywhere
 const ONE = Object.fromEntries(Object.entries(SHAPES).filter(([, v]) => v.length === 1).map(([k, v]) => [k, unit(resample(v[0], N))]));
@@ -44,15 +57,15 @@ const ring = (A, B) => { let best = 1e9; for (let s = 0; s < N; s += 2) for (con
 // the search runs only as a program; tests import the shapes and the measures above
 if (process.argv[1] && new URL(import.meta.url).pathname === fs.realpathSync(process.argv[1])) {
 const cities = JSON.parse(fs.readFileSync(new URL('data/cities.json', here))), finds = Object.fromEntries(Object.keys(SHAPES).map(k => [k, []]));
-const offer = (k, d, f) => { const l = finds[k], o = l.findIndex(x => x.key === f.key); if (o >= 0) { if (l[o].d <= d) return; l.splice(o, 1); } if (l.length >= 60 && d >= l.at(-1).d) return; l.push({ d, ...f }); l.sort((a, b) => a.d - b.d); if (l.length > 60) l.pop(); };
+const offer = (k, d, f) => { if ((ONLY && !ONLY.has(k)) || REJECTED.has(f.key)) return; const l = finds[k], o = l.findIndex(x => x.key === f.key); if (o >= 0) { if (l[o].d <= d) return; l.splice(o, 1); } if (l.length >= 60 && d >= l.at(-1).d) return; l.push({ d, ...f }); l.sort((a, b) => a.d - b.d); if (l.length > 60) l.pop(); };
 const t0 = Date.now();
-for (const meta of cities) {
+for (const meta of cities) { if (CITIES && !CITIES.has(meta.id)) continue;
   const c = readCity(await unpack(`data/city/${meta.id}.bin`, local)), W = [];
   for (const q of c.lines) {
     const P = q.map(i => [c.x[i], -c.y[i]]), L = len(P); if (L < 400) continue;   // units are half metres; doors stand left and right of the axis, so the piece is smoothed
     let R = resample(P, Math.max(3, Math.round(L / 40))); for (let p = 0; p < 4; p++) R = R.map((v, j) => j === 0 || j === R.length - 1 ? v : [(R[j - 1][0] + 2 * v[0] + R[j + 1][0]) / 4, (R[j - 1][1] + 2 * v[1] + R[j + 1][1]) / 4]);
     for (const w of [8, 13, 20, 30, 45, 65]) { if (w > R.length) break; for (let s = 0; s + w <= R.length; s += Math.max(2, w >> 2)) {
-      const p = R.slice(s, s + w), b = box(p), size = Math.max(b[2] - b[0], b[3] - b[1]); if (w <= 45 && s % Math.max(2, w >> 1) === 0) W.push({ p, sn: c.s[q[0]], b, size });
+      const p = R.slice(s, s + w), b = box(p), size = Math.max(b[2] - b[0], b[3] - b[1]); const ends = Math.hypot(p[0][0] - p.at(-1)[0], p[0][1] - p.at(-1)[1]); if ((w <= 45 || ends < size * .25) && s % Math.max(2, w >> 1) === 0) W.push({ p, sn: c.s[q[0]], b, size });   // loops of any size, for the ring of a Q
       if (w < 13) continue; const A = unit(resample(p, N)), [x0, y0, x1, y1] = box(A), asp = (x1 - x0) / (y1 - y0 + 1e-9), closed = Math.hypot(A[0][0] - A[N - 1][0], A[0][1] - A[N - 1][1]);
       for (const [k, B] of Object.entries(ONE)) { if ((k === 'I') !== (asp < .15)) continue; const d = k === 'O' || k === 'D' ? (closed > .25 ? 9 : ring(A, B)) : line(A, B); if (d < .2) offer(k, d, { key: meta.id + '/' + c.names[c.s[q[0]]], city: meta.id, streets: [c.names[c.s[q[0]]]], strokes: [p] }); }
     } }
@@ -65,7 +78,7 @@ for (const meta of cities) {
     let near = 1e9; for (const [a, b] of [[u, v], [v, u]]) for (const p of [a.p[0], a.p.at(-1), a.p[a.p.length >> 1]]) for (const q of b.p) near = Math.min(near, Math.hypot(p[0] - q[0], p[1] - q[1])); if (near > 30) continue;
     const A = cloud([u.p, v.p]), names = [c.names[u.sn], c.names[v.sn]].sort();
     if (u.size > 30 && v.size > 30) { const H = hBar.get(g[i]); if (H) H.push(g[j]); else hBar.set(g[i], [g[j]]); const H2 = hBar.get(g[j]); if (H2) H2.push(g[i]); else hBar.set(g[j], [g[i]]); }
-    for (const [k, B] of Object.entries(TPL)) if (SHAPES[k].length === 2 && far(A, B) < .2) { const d = strokesFar([u.p, v.p], SHAPES[k]); if (d < .12) offer(k, d, { key: meta.id + '/' + names.join(' × '), city: meta.id, streets: names, strokes: [u.p, v.p] }); }
+    for (const [k, B] of Object.entries(TPL)) if (SHAPES[k].length === 2 && far(A, B) < .2) { const d = strokesFar([u.p, v.p], SHAPES[k]); if (d < .12 + LOOSE) offer(k, d, { key: meta.id + '/' + names.join(' × '), city: meta.id, streets: names, strokes: [u.p, v.p] }); }
   }
   const up = w => { const [x0, y0, x1, y1] = w.b; return (x1 - x0) < (y1 - y0) * .25; }, flat = w => { const [x0, y0, x1, y1] = w.b; return (y1 - y0) < (x1 - x0) * .3; };
   for (const [bi, ts] of hBar) { const b = W[bi]; if (!flat(b)) continue; const ups = ts.filter(t => up(W[t]) && W[t].sn !== b.sn); for (let i = 0; i < ups.length; i++) for (let j = i + 1; j < ups.length; j++) { const p = W[ups[i]], q = W[ups[j]]; if (p.sn === q.sn) continue; const S = [p.p, q.p, b.p], d = strokesFar(S, SHAPES.H); if (d < .12) { const names = [...new Set([c.names[p.sn], c.names[b.sn], c.names[q.sn]])]; offer('H', d, { key: meta.id + '/' + names.join(' × '), city: meta.id, streets: names, strokes: S }); } } }
@@ -76,6 +89,10 @@ for (const meta of cities) {
     const arms = ts.map(t => [t, dir(W[t])]).filter(([t, a]) => a > 20 && a < 160 && !(a > 75 && a < 105) && W[t].sn !== b.sn);
     for (let i = 0; i < arms.length; i++) for (let j = i + 1; j < arms.length; j++) { const [pi, ta] = arms[i], [qi, tq] = arms[j]; if ((ta < 90) === (tq < 90) || W[pi].sn === W[qi].sn || !meet(pi, qi)) continue;
       const k = bar ? 'A' : 'K', S = [W[pi].p, W[qi].p, b.p], d = strokesFar(S, THREE[k]); if (d < .1) { const names = [...new Set([W[pi].sn, W[qi].sn, b.sn].map(x => c.names[x]))]; offer(k, d, { key: meta.id + '/' + names.join(' × '), city: meta.id, streets: names, strokes: S }); } } }
+  if (!ONLY || ONLY.has('R') || ONLY.has('B')) for (const [ui, ts] of hBar) { const u = W[ui], tu = dir(u); if (!(tu > 80 && tu < 100)) continue; const [ux0, uy0, ux1, uy1] = u.b, h = uy1 - uy0;
+    const side = ts.filter(t => { const [x0, y0, x1, y1] = W[t].b; return W[t].sn !== u.sn && x0 > ux0 - h * .15 && x1 < ux1 + h * 1.1 && y0 > uy0 - h * .15 && y1 < uy1 + h * .15; });
+    for (let i = 0; i < side.length; i++) for (let j = i + 1; j < side.length; j++) { const p = W[side[i]], q = W[side[j]]; if (p.sn === q.sn) continue; const S = [u.p, p.p, q.p];
+      for (const k of ['R', 'B']) { const d = strokesFar(S, THREE[k]); if (d < .1 + LOOSE) { const names = [...new Set([u.sn, p.sn, q.sn].map(x => c.names[x]))]; offer(k, d, { key: meta.id + '/' + names.join(' × '), city: meta.id, streets: names, strokes: S }); } } } }
   process.stderr.write(meta.id + ' ');
 }
 // the best finds of each letter, no more than two from one city; each with the streets around it, in a square of 1000 units around the letter
@@ -91,6 +108,7 @@ for (const [id, fs2] of Object.entries(byCity)) {
     f.out = { city: id, streets: f.streets, d: +f.d.toFixed(3), strokes: f.strokes.map(p => resample(p, Math.min(40, Math.max(8, p.length))).map(T).flat()), around };
   }
 }
-fs.writeFileSync(new URL('data/letters.json', here), JSON.stringify(Object.fromEntries(Object.entries(out).map(([k, l]) => [k, l.map(f => f.out)]))));
+const was = ONLY ? JSON.parse(fs.readFileSync(new URL('data/letters.json', here))) : {};
+fs.writeFileSync(new URL('data/letters.json', here), JSON.stringify(Object.fromEntries(Object.entries(out).map(([k, l]) => [k, ONLY && !ONLY.has(k) ? was[k] : l.map(f => f.out)]))));
 console.error(`\n${Object.entries(out).map(([k, l]) => k + l.length).join(' ')}; ${(Date.now() - t0) / 1000} s`);
 }

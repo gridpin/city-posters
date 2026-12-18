@@ -107,6 +107,7 @@ test('the letters of streets are told apart: an A needs its bar, an L is not a J
 test('a name from streets is drawn letter by letter and names every city it borrows from', async () => {
   if (!have('data/letters.json')) return; const { draw } = await import('./core.mjs'), L = JSON.parse(fs.readFileSync(new URL('data/letters.json', import.meta.url))), all = Object.fromEntries(cities.map(c => [c.id, c]));
   for (const k of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') for (const f of L[k]) { assert.ok(all[f.city], f.city); assert.ok(f.strokes.length >= 1 && f.streets.length >= 1); }
+  const { REJECTED } = await import('./build_letters.mjs'); for (const k in L) for (const f of L[k]) assert.ok(!REJECTED.has(f.city + '/' + f.streets.join(' × ')), 'judged not to read as ' + k); assert.ok(L.Q.length >= 1);
   const said = []; const pen = new Proxy({}, { get: (o, k) => k in o ? o[k] : k === 'measureText' ? t => ({ width: t.length * 9 }) : k === 'createLinearGradient' ? () => ({ addColorStop() {} }) : k === 'fillText' ? t => said.push(t) : () => {}, set: (o, k, v) => { o[k] = v; return true; } });
   const picks = spell('Olivia', L), n = draw(pen, 1800, 2400, { ...DEFAULT, mode: 'letters', name: 'Olivia' }, { picks, all });
   assert.equal(n, picks.filter(x => x.f).length); let line = said.find(t => t.includes('Overture'));
