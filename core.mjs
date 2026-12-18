@@ -83,6 +83,8 @@ export function forms(cc, w) {
   if (HIS.test(w) && ['pl', 'cz', 'rs'].includes(cc)) o.shift();
   return [...new Set(o)];
 }
+/** The finds that write a name: A to Z only, ten letters at most; a letter met again takes its next find, so OLIVIA has two different I. */
+export function spell(name, letters) { const seen = {}; return [...fold(name).toUpperCase().replace(/[^A-Z]/g, '').slice(0, 10)].map(k => { const l = letters[k] || [], i = seen[k] = (seen[k] ?? -1) + 1; return { k, f: l.length ? l[i % l.length] : null }; }); }
 // these women's names read exactly like the genitive of a man's one: ulica Jana is the street of Jan
 const HIS = /^(jan|jozef|stanislaw|bronislaw|wladyslaw|jovan|ivan|stefan|milan|stanislav|aleksandr)a$/;
 export function findName(shard, cc, w) {
@@ -98,10 +100,13 @@ export function readName({ head, buf, at }, word) {
 
 // the address of the page holds the whole picture
 export const DEFAULT = { mode: 'doors', city: 'paris', city2: 'new-york', country: 'fr', name: 'Marie', number: '42', style: 'Neon', zoom: 1, dx: 0, dy: 0, title: '', sub: '', size: 'poster', quiz: 0 };
-export const encode = s => new URLSearchParams(Object.entries(s).filter(([k, v]) => String(v) !== String(DEFAULT[k]))).toString();
+// a link names only what its picture uses: a name left over from another picture would travel with it unseen
+const USES = { doors: ['city', 'zoom', 'dx', 'dy', 'quiz'], numbers: ['city', 'zoom', 'dx', 'dy', 'quiz'], number: ['city', 'number', 'zoom', 'dx', 'dy', 'quiz'], name: ['country', 'name'], two: ['city', 'city2', 'quiz'], words: ['city', 'zoom', 'dx', 'dy'], letters: ['name'] };
+const ALL = ['mode', 'style', 'title', 'sub', 'size'];
+export const encode = s => new URLSearchParams(Object.entries(s).filter(([k, v]) => (ALL.includes(k) || (USES[s.mode] || []).includes(k)) && String(v) !== String(DEFAULT[k]))).toString();
 export function decode(h) {
   const s = { ...DEFAULT }; for (const [k, v] of new URLSearchParams(h.replace(/^#/, ''))) if (k in s) s[k] = typeof s[k] === 'number' ? (Number.isFinite(+v) ? +v : s[k]) : v.slice(0, 60);
-  if (!['doors', 'numbers', 'name', 'number', 'two'].includes(s.mode)) s.mode = DEFAULT.mode; if (!STYLES[s.style]) s.style = DEFAULT.style; if (!SIZES[s.size]) s.size = DEFAULT.size; s.zoom = Math.min(8, Math.max(.5, s.zoom)); s.quiz = s.quiz ? 1 : 0; return s;
+  if (!['doors', 'numbers', 'name', 'number', 'two', 'words', 'letters'].includes(s.mode)) s.mode = DEFAULT.mode; if (!STYLES[s.style]) s.style = DEFAULT.style; if (!SIZES[s.size]) s.size = DEFAULT.size; s.zoom = Math.min(8, Math.max(.5, s.zoom)); s.quiz = s.quiz ? 1 : 0; return s;
 }
 export const SIZES = { poster: [1800, 2400, 'Poster 3:4'], square: [2000, 2000, 'Square'], story: [1350, 2400, 'Phone 9:16'], wide: [2880, 1800, 'Desktop 16:10'],
   feed: [1080, 1350, 'Social feed 4:5'], pin: [1000, 1500, 'Pinterest 2:3'], card: [1200, 630, 'Link preview'] };
@@ -118,8 +123,8 @@ const SCALES = [[0, 30, 90, 200, 350, 600], [0, 300, 900, 2000, 4000, 8000]];  /
 const SOURCE = { berlin: 'Geoportal Berlin · dl-de/zero-2-0', hamburg: 'LGV Hamburg · dl-de/by-2-0', koeln: 'Geobasis NRW · dl-de/zero-2-0', frankfurt: 'HLBG Hessen · dl-de/by-2-0', muenchen: 'Bayerische Vermessungsverwaltung – www.geodaten.bayern.de · CC BY 4.0' };
 // A riddle must not name the city in its source line. Berlin's licence asks for no name; Hamburg's does, and the office is called Hamburg: no riddle there.
 const source = (m, quiz) => quiz && m.id === 'berlin' ? 'Survey office of a German Land · dl-de/zero-2-0' : SOURCE[m.id] || COUNTRY[m.cc][1];
-export const riddle = (st, a, b) => !!st.quiz && st.mode !== 'name' && a?.id !== 'hamburg' && (st.mode !== 'two' || b?.id !== 'hamburg');
-export const credit = (st, a, b) => { const q = riddle(st, a, b), x = st.mode === 'name' ? COUNTRY[st.country][1] : source(a, q), y = st.mode === 'two' && b ? source(b, q) : x; return (x === y ? x : x + ' · ' + y) + VIA; };
+export const riddle = (st, a, b) => !!st.quiz && st.mode !== 'name' && st.mode !== 'words' && st.mode !== 'letters' && a?.id !== 'hamburg' && (st.mode !== 'two' || b?.id !== 'hamburg');
+export const credit = (st, a, b, used) => { if (used) return [...new Set(used.map(m => source(m)))].join(' · ') + VIA; const q = riddle(st, a, b), x = st.mode === 'name' ? COUNTRY[st.country][1] : source(a, q), y = st.mode === 'two' && b ? source(b, q) : x; return (x === y ? x : x + ' · ' + y) + VIA; };
 const dark = h => parseInt(h.slice(1, 3), 16) * .3 + parseInt(h.slice(3, 5), 16) * .59 + parseInt(h.slice(5, 7), 16) * .11 < 110;
 
 // a soft round light, drawn once and stamped many times
@@ -131,7 +136,7 @@ export function draw(g, W, H, st, d, draft = false) {   // draft: a quick frame 
   const z = STYLES[st.style], ramp = z.ramp || HOT, font = z.serif ? SERIF : z.mono ? MONO : HN, soc = SOCIAL.includes(st.size), card = st.size === 'card', quiz = riddle(st, d.meta, d.meta2);
   const full = W, e = W / 390, left = card ? W * PANEL : 0, cw = card ? left - 14 * e : W * .92, legend = st.mode === 'numbers' && !st.sub; W -= left;
   const fit = (t, px, max, w = 400) => { g.font = `${w} ${px}px ${HN}`; const out = ['']; for (const x of t.split(' ')) { const n = out.at(-1) ? out.at(-1) + ' ' + x : x; if (out.at(-1) && g.measureText(n).width > max) out.push(x); else out[out.length - 1] = n; } return out; };
-  const srcs = soc ? fit(credit(st, d.meta, d.meta2), 8.5 * e, cw) : [], low = (8 + srcs.length * 10.5 + (card ? 33 : 19)) * e;   // low: the height of the maker's line and the sources
+  const used = d.picks && d.picks.filter(x => x.f).map(x => d.all[x.f.city]), srcs = soc ? fit(credit(st, d.meta, d.meta2, used), 8.5 * e, cw) : [], low = (8 + srcs.length * 10.5 + (card ? 33 : 19)) * e;   // low: the height of the maker's line and the sources
   const u = (card ? Math.min(W, H) : Math.min(W, H * .75)) / 1800, wide = W > H, foot = card ? H : soc ? H - low - (st.mode === 'name' ? 78 : legend ? 92 : 68) * e : H - (wide ? 375 : 405) * u;   // the picture lives above `foot`
   g.save(); g.globalCompositeOperation = 'source-over'; g.fillStyle = z.bg; g.fillRect(0, 0, full, H); g.lineCap = g.lineJoin = 'round';
   g.save(); if (card) { g.beginPath(); g.rect(left, 0, W, H); g.clip(); g.translate(left, 0); }
@@ -189,6 +194,58 @@ export function draw(g, W, H, st, d, draft = false) {   // draft: a quick frame 
     if (st.mode === 'numbers') cap.sub = 'every dot is a door, its colour is the house number';
     if (!card) fade(foot - 330 * u, foot - 10 * u); cap.title ||= quiz ? 'Which city?' : M.name;
   }
+  // the city written with the names of its streets, no lines: each name follows its street, the longest first, and a name never lies on another
+  if (st.mode === 'words') {
+    const p = view(C, km), cell = 8 * u, gw = Math.ceil(W / cell) + 2, occ = new Uint8Array(gw * (Math.ceil(foot / cell) + 2)), L = [], per = new Map(), hand = z.serif ? SERIF : z.mono ? MONO : HN;
+    for (const q of C.lines) { if (!inside(p, q, 0, 0, W, foot)) continue; let s = 0; for (let j = 1; j < q.length; j++) s += Math.hypot(p.X(q[j]) - p.X(q[j - 1]), p.Y(q[j]) - p.Y(q[j - 1])); if (s > 50 * u) L.push([s, q]); }
+    L.sort((a, b) => b[0] - a[0]); if (draft) L.length = Math.min(L.length, 250);
+    const named = new Set(); g.textBaseline = 'middle';
+    for (let [T, q] of L) {
+      const sn = C.s[q[0]], k = C.kind[sn]; if ((per.get(sn) || 0) >= 3) continue;
+      // doors stand left and right of the axis: the line of a side zigzags, and letters on it pile up. Resample, smooth, and give up on a street that still turns back.
+      let P = q.map(i => [p.X(i), p.Y(i)]), R = [P[0]], left = 0; const st8 = 6 * u;
+      for (let j = 1; j < P.length; j++) { const a = R.at(-1), b = P[j], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l + left < st8) { left += l; continue; } R.push(b); left = 0; }
+      if (R.length < 3) R = [P[0], P.at(-1)]; for (let pass = 0; pass < 4; pass++) R = R.map((v, j) => j === 0 || j === R.length - 1 ? v : [(R[j - 1][0] + 2 * v[0] + R[j + 1][0]) / 4, (R[j - 1][1] + 2 * v[1] + R[j + 1][1]) / 4]);
+      P = R; if (P.at(-1)[0] < P[0][0]) P.reverse();
+      let turn = 0; for (let j = 2; j < P.length; j++) { let d = Math.atan2(P[j][1] - P[j - 1][1], P[j][0] - P[j - 1][0]) - Math.atan2(P[j - 1][1] - P[j - 2][1], P[j - 1][0] - P[j - 2][0]); d = Math.abs(((d + 3 * Math.PI) % (2 * Math.PI)) - Math.PI); turn += d; }
+      if (turn > 3 + T / (200 * u)) continue;
+      const D = [0]; for (let j = 1; j < P.length; j++) D.push(D[j - 1] + Math.hypot(P[j][0] - P[j - 1][0], P[j][1] - P[j - 1][1])); T = D.at(-1);
+      const at = s => { let j = 1; while (j < D.length - 1 && D[j] < s) j++; const a = P[j - 1], b = P[j], f = (s - D[j - 1]) / (D[j] - D[j - 1] || 1); return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, Math.atan2(b[1] - a[1], b[0] - a[0])]; };
+      const name = C.names[sn].toUpperCase(), big = k === 'big' || k === 'water'; let fs = Math.min(big ? 52 : 38, Math.max(15, T * .055)) * u;
+      g.font = `700 ${fs}px ${hand}`; g.letterSpacing = fs * .08 + 'px'; let w = g.measureText(name).width; const gap = fs * 1.6;
+      if (w > T) { fs = Math.max(13 * u, fs * T / w); g.font = `700 ${fs}px ${hand}`; g.letterSpacing = fs * .08 + 'px'; w = g.measureText(name).width; }
+      // a short street keeps the start of its name, a long one repeats it: the city is a texture of words, as on the draft
+      const n = Math.max(1, Math.floor((T + gap) / (w + gap))), s0 = w > T ? 0 : (T - n * w - (n - 1) * gap) / 2;
+      // cells under the words: if most are taken, the street is already written (its other side, a neighbour)
+      const mine = []; for (let s = s0; s <= T - s0; s += cell * .7) { const [x, y] = at(s); if (x < 0 || y < 0 || x >= W || y >= foot) continue; const c = (y / cell | 0) * gw + (x / cell | 0); if (!mine.includes(c)) mine.push(c); }
+      if (!mine.length || mine.filter(c => occ[c]).length > mine.length * .3) continue;
+      for (const c of mine) for (const o of [0, 1, -1, gw, -gw]) if (c + o >= 0) occ[c + o] = 1;
+      per.set(sn, (per.get(sn) || 0) + 1); named.add(sn);
+      g.fillStyle = k === 'water' ? z.water : k === 'big' ? z.big : k === 'sq' ? z.sq : z.ink; g.globalAlpha = big || fs > 16 * u ? 1 : .85; g.textAlign = 'left';
+      for (let r = 0; r < n; r++) { let s = s0 + r * (w + gap); for (const ch of name) { if (s > T) break; const cw2 = g.measureText(ch).width + fs * .08, [x, y, a] = at(s + cw2 / 2); g.save(); g.translate(x, y); g.rotate(a); g.fillText(ch, -cw2 / 2, 0); g.restore(); s += cw2; } }
+    }
+    g.globalAlpha = 1; g.letterSpacing = '0px'; g.textBaseline = 'alphabetic'; count = named.size;
+    if (!card) fade(foot - 330 * u, foot - 10 * u); cap.title = M.name; cap.sub = 'written with the names of its streets';
+  }
+  // a name written by real places: each letter is a piece of one street, or two streets that meet, with the streets around it drawn thin
+  if (st.mode === 'letters') {
+    const P = d.picks, n = P.length, top = 70 * u, bw = W * .92, bh = foot - top - 40 * u, gap = 18 * u, lab = 62 * u; let cols = 1, side = 0;
+    for (let c = 1; c <= Math.max(1, n); c++) { const r = Math.ceil(n / c), s = Math.min((bw - gap * (c - 1)) / c, (bh - gap * (r - 1)) / r - lab); if (s > side) { side = s; cols = c; } }
+    const rows = Math.ceil(n / cols), x0 = (W - cols * side - (cols - 1) * gap) / 2, y0 = top + (bh - rows * (side + lab) - (rows - 1) * gap) / 2, light = !dark(z.bg);
+    const ink = [z.big, z.water, z.accent, z.sq, ...(z.ramp || HOT).slice(2)].filter((c, i, a) => a.indexOf(c) === i && contrast(c, z.bg) > 1.6);
+    P.forEach(({ k, f }, i) => {
+      const r = i / cols | 0, c = i % cols, inRow = Math.min(cols, n - r * cols), x = x0 + c * (side + gap) + (cols - inRow) * (side + gap) / 2, y = y0 + r * (side + lab + gap), K = side / 1000;
+      g.save(); g.beginPath(); g.roundRect(x, y, side, side + lab, 14 * u); g.fillStyle = rgba(light ? '#ffffff' : z.ink, light ? .7 : .05); g.fill(); g.beginPath(); g.rect(x, y, side, side); g.clip();
+      if (f) {
+        const path = a => { g.beginPath(); for (let j = 0; j < a.length; j += 2) j ? g.lineTo(x + a[j] * K, y + a[j + 1] * K) : g.moveTo(x + a[j] * K, y + a[j + 1] * K); };
+        g.strokeStyle = rgba(z.mute, light ? .35 : .45); g.lineWidth = 2.2 * u; for (const a of f.around) { path(a); g.stroke(); }
+        g.strokeStyle = ink[i % ink.length]; g.lineWidth = side * .045; if (z.glow) { g.shadowColor = g.strokeStyle; g.shadowBlur = side * .05; } for (const a of f.strokes) { path(a); g.stroke(); } g.shadowBlur = 0;
+      } else say(k, x + side / 2, y + side * .72, side * .6 / u, rgba(z.mute, .6), { w: 700 });
+      g.restore();
+      const t = f ? f.streets.join(' × ') : 'no street writes it yet', m = f && d.all[f.city]; say(t, x + side / 2, y + side + 28 * u, 25, z.ink, { f: HN, w: 600, max: side * .94 }); if (m) say(m.name, x + side / 2, y + side + 52 * u, 20, z.mute, { f: HN, max: side * .94 });
+    });
+    count = P.filter(x => x.f).length; const nm = st.name.trim(); cap.title = P.map(x => x.k).join(' ') || nm; cap.sub = count ? `written by ${count === 1 ? 'one real place' : num(count) + ' real places'} on the map` : 'type a name: letters A to Z';
+  }
   if (st.mode === 'name') {
     const { w, h } = d.map.head, grid = new Uint8Array(d.map.buf, d.map.at, w * h), bw = W * .92, bh = foot - 130 * u, k = Math.min(bw / w, bh / h), ox = (W - w * k) / 2, oy = 80 * u + (bh - h * k) / 2, light = !dark(z.bg);
     const pic = new OffscreenCanvas(w, h), pg = pic.getContext('2d'), im = pg.createImageData(w, h), col = light ? z.mute : z.small, rgb = [1, 3, 5].map(o => parseInt(col.slice(o, o + 2), 16));   // smooth scaling: squares of a fractional size leave stripes
@@ -220,6 +277,6 @@ export function draw(g, W, H, st, d, draft = false) {   // draft: a quick frame 
   // the maker's line stands on every picture, whatever the title; the sources go below it
   const made = 'Made with GridPin', site = 'gridpin.dev', y = H - 66 * u; g.textAlign = 'left'; g.font = `600 ${27 * u}px ${HN}`; const w1 = g.measureText(made).width; g.font = `400 ${27 * u}px ${HN}`; const w2 = g.measureText(site).width, x = (W - w1 - 14 * u - w2) / 2;
   g.font = `600 ${27 * u}px ${HN}`; g.fillStyle = z.ink; g.fillText(made, x, y); g.font = `400 ${27 * u}px ${HN}`; g.fillStyle = z.accent; g.fillText(site, x + w1 + 14 * u, y);
-  say(credit(st, M, d.meta2), W / 2, H - 26 * u, 18, z.mute, { f: HN, ls: .5 });
+  say(credit(st, M, d.meta2, used), W / 2, H - 26 * u, 18, z.mute, { f: HN, ls: .5 });
   g.restore(); return count;
 }

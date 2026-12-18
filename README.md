@@ -11,6 +11,8 @@ Every street you see is made of addresses: one dot for a door, joined along the 
 - **My name**: every street of a country that carries your name
 - **My number**: all doors with your house number
 - **Two homes**: two cities in one circle
+- **City in words**: no lines, only the names of its streets, each along its street
+- **Name from streets**: your name, each letter a real street somewhere in the 47 cities (`build_letters.mjs` finds them)
 
 20 styles; sizes for a wall, a phone, a desktop and social networks. The link keeps the picture: copy it, and it opens the same one.
 

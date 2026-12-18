@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { unpack, readCity, readName, findName, fold, encode, decode, DEFAULT, STYLES, COUNTRY, kind, chains, SIZES, riddle, credit, spread } from './core.mjs';
+import { unpack, readCity, readName, findName, fold, encode, decode, DEFAULT, STYLES, COUNTRY, kind, chains, SIZES, riddle, credit, spread, spell } from './core.mjs';
 const local = async u => new Response(fs.readFileSync(new URL(u, import.meta.url)));
 // a copy of the repository carries Paris only: tests of other data files are skipped there, and they say so
 const have = u => fs.existsSync(new URL(u, import.meta.url)), names = have('data/name') ? {} : { skip: 'the street names are not in this copy' };
@@ -15,7 +15,11 @@ test('a known door is where it stands: 99 Rue de Rivoli, the Louvre', async () =
 test('a name is found without accents and an unknown one is empty', names, async () => {
   assert.equal(fold('Élodie'), 'elodie'); assert.equal(fold('Łukasz'), 'lukasz'); const s = await unpack('data/name/fr/ma.bin', local); const m = readName(s, 'marie'); assert.ok(m.count > 4000 && m.x.length === m.count); assert.equal(readName(s, 'mazzzz'), null); });
 test('the link keeps the picture and survives nonsense', () => {
-  const s = { ...DEFAULT, mode: 'two', city: 'roma', title: 'Мы & они', zoom: 1.5 }; assert.deepEqual(decode('#' + encode(s)), s);
+  const s = { ...DEFAULT, mode: 'two', city: 'roma', city2: 'berlin', title: 'Мы & они', quiz: 1 }; assert.deepEqual(decode('#' + encode(s)), s);
+  const d = { ...DEFAULT, city: 'roma', zoom: 1.5, dx: 2, number: '7', style: 'Paper' }; assert.deepEqual(decode('#' + encode(d)), { ...d, number: DEFAULT.number });
+  // after «Surprise me» the state keeps a name and a country; the link of two homes must not carry them (18.12.2026)
+  const two = encode({ ...DEFAULT, mode: 'two', name: 'Olga', country: 'pl', zoom: 3, city2: 'roma' }); assert.equal(two, 'mode=two&city2=roma');
+  assert.equal(encode({ ...DEFAULT, mode: 'name', city: 'roma', name: 'Olga' }), 'mode=name&name=Olga');
   const x = decode('#mode=evil&style=nope&zoom=1e99&size=zz&foo=1'); assert.equal(x.mode, 'doors'); assert.equal(x.style, 'Neon'); assert.equal(x.zoom, 8); assert.equal(x.foo, undefined); });
 test('twenty styles, each whole', () => { assert.equal(Object.keys(STYLES).length, 20); for (const z of Object.values(STYLES)) { for (const k of ['bg', 'ink', 'accent', 'mute', 'big', 'water', 'sq', 'small']) assert.match(z[k], /^#[0-9a-f]{6}$/); if (z.ramp) assert.equal(z.ramp.length, 6); } });
 test('street kinds and the gap rule', () => { assert.equal(kind('Boulevard Raspail'), 'big'); assert.equal(kind('Prinsengracht'), 'water'); assert.equal(kind('Alexanderplatz'), 'sq'); assert.equal(kind('Rue Cler'), 'small');
@@ -72,4 +76,41 @@ test('a whole city is drawn by hundreds of commands, not by one for every street
   const { draw } = await import('./core.mjs'); let n = 0;
   const pen = new Proxy({}, { get: (o, k) => k in o ? o[k] : k === 'measureText' ? t => ({ width: t.length * 9 }) : k === 'createLinearGradient' ? () => ({ addColorStop() {} }) : () => { if (['stroke', 'fill', 'fillRect'].includes(k)) n++; }, set: (o, k, v) => { o[k] = v; return true; } });
   for (const id of ['paris', 'sao-paulo'].filter(id => have(`data/city/${id}.bin`))) { n = 0; const meta = cities.find(c => c.id === id), city = readCity(await unpack(`data/city/${id}.bin`, local)); assert.ok(city.lines.length > 5000); assert.ok(draw(pen, 975, 1300, { ...DEFAULT, city: id }, { city, meta }) > 50000); assert.ok(n > 50 && n < 1500, `${id}: ${n}`); }
+});
+
+test('a city in words: hundreds of street names, none lying on another, and the riddle stays off', async () => {
+  const { draw } = await import('./core.mjs'); const at = []; let x = 0, y = 0, fs = 0;
+  const pen = new Proxy({}, { get: (o, k) => k in o ? o[k] : k === 'measureText' ? t => ({ width: t.length * fs * .7 }) : k === 'createLinearGradient' ? () => ({ addColorStop() {} }) : k === 'translate' ? (a, b) => { x = a; y = b; } : k === 'fillText' ? t => { if (t.length === 1) at.push([x, y, fs]); } : () => {},
+    set: (o, k, v) => { if (k === 'font') fs = parseFloat(v.split(' ')[1]); o[k] = v; return true; } });
+  for (const id of ['paris', 'amsterdam'].filter(id => have(`data/city/${id}.bin`))) {
+    at.length = 0; const meta = cities.find(c => c.id === id), city = readCity(await unpack(`data/city/${id}.bin`, local)), n = draw(pen, 975, 1300, { ...DEFAULT, mode: 'words', city: id }, { city, meta });
+    assert.ok(n > 300, `${id}: ${n} streets named`); assert.ok(at.length > 3000, `${id}: ${at.length} letters`);
+    const grid = new Map(), key = (a, b) => Math.round(a / 4) + ',' + Math.round(b / 4); let hit = 0;
+    for (const [a, b, f] of at) { let near = false; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [c, d] of grid.get(key(a + i * 4, b + j * 4)) || []) if (Math.hypot(a - c, b - d) < f * .25) near = true; if (near) hit++; const k = key(a, b); (grid.get(k) || grid.set(k, []).get(k)).push([a, b]); }
+    assert.ok(hit < at.length * .02, `${id}: ${hit} of ${at.length} letters lie on another`);
+  }
+  assert.equal(encode({ ...DEFAULT, mode: 'words', city: 'roma', quiz: 1, zoom: 2 }), 'mode=words&city=roma&zoom=2'); assert.equal(riddle({ ...DEFAULT, mode: 'words', quiz: 1 }, cities[0]), false);
+});
+
+test('a name from streets: a letter met again takes another street, and only A to Z count', () => {
+  const L = { I: [{ city: 'a' }, { city: 'b' }], O: [{ city: 'c' }] }, p = spell('Olivia', L);
+  assert.deepEqual(p.map(x => x.k).join(''), 'OLIVIA'); assert.notEqual(p[2].f, p[4].f); assert.equal(p[1].f, null);
+  assert.equal(spell('Zoë-12 Ann', {}).map(x => x.k).join(''), 'ZOEANN'); assert.equal(spell('abcdefghijklmnop', {}).length, 10);
+  assert.equal(encode({ ...DEFAULT, mode: 'letters', name: 'Olivia', city: 'roma', country: 'pl' }), 'mode=letters&name=Olivia');
+});
+test('the letters of streets are told apart: an A needs its bar, an L is not a J', async () => {
+  const { SHAPES, strokesFar, cloud, far } = await import('./build_letters.mjs');
+  for (const [k, s] of Object.entries(SHAPES)) assert.ok(far(cloud(s), cloud(s)) < 1e-9, k);
+  const legs = [[[0, 1], [.5, 0]], [[.5, 0], [1, 1]]]; assert.ok(strokesFar(legs, SHAPES.A) > .12, 'a Λ is no A'); assert.ok(strokesFar([[[0, 1], [.5, 0], [1, 1]], [[.2, .62], [.8, .62]]], SHAPES.A) < .03);
+  assert.ok(far(cloud(SHAPES.L), cloud(SHAPES.J)) > .05);
+});
+test('a name from streets is drawn letter by letter and names every city it borrows from', async () => {
+  if (!have('data/letters.json')) return; const { draw } = await import('./core.mjs'), L = JSON.parse(fs.readFileSync(new URL('data/letters.json', import.meta.url))), all = Object.fromEntries(cities.map(c => [c.id, c]));
+  for (const k of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') for (const f of L[k]) { assert.ok(all[f.city], f.city); assert.ok(f.strokes.length >= 1 && f.streets.length >= 1); }
+  const said = []; const pen = new Proxy({}, { get: (o, k) => k in o ? o[k] : k === 'measureText' ? t => ({ width: t.length * 9 }) : k === 'createLinearGradient' ? () => ({ addColorStop() {} }) : k === 'fillText' ? t => said.push(t) : () => {}, set: (o, k, v) => { o[k] = v; return true; } });
+  const picks = spell('Olivia', L), n = draw(pen, 1800, 2400, { ...DEFAULT, mode: 'letters', name: 'Olivia' }, { picks, all });
+  assert.equal(n, picks.filter(x => x.f).length); let line = said.find(t => t.includes('Overture'));
+  said.length = 0; assert.equal(draw(pen, 1800, 2400, { ...DEFAULT, mode: 'letters', name: 'Qo' }, { picks: spell('Qo', { ...L, Q: [] }), all }), 1); assert.ok(said.includes('no street writes it yet'));
+  said.length = 0; draw(pen, 1800, 2400, { ...DEFAULT, mode: 'letters', name: 'Olivia' }, { picks, all }); line = said.find(t => t.includes('Overture'));
+  for (const x of picks.filter(x => x.f)) { assert.ok(said.includes(all[x.f.city].name), x.f.city); assert.ok(line.includes(credit({ mode: 'doors' }, all[x.f.city]).replace(/ · via.*/, '')), x.f.city); }
 });
