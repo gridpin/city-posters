@@ -242,7 +242,7 @@ export function draw(g, W, H, st, d, draft = false) {   // draft: a quick frame 
         g.strokeStyle = ink[i % ink.length]; g.lineWidth = side * .045; if (z.glow) { g.shadowColor = g.strokeStyle; g.shadowBlur = side * .05; } for (const a of f.strokes) { path(a); g.stroke(); } g.shadowBlur = 0;
       } else say(k, x + side / 2, y + side * .72, side * .6 / u, rgba(z.mute, .6), { w: 700 });
       g.restore();
-      const t = f ? f.streets.join(' × ') : 'no street writes it yet', m = f && d.all[f.city]; say(t, x + side / 2, y + side + 28 * u, 25, z.ink, { f: HN, w: 600, max: side * .94 }); if (m) say(m.name, x + side / 2, y + side + 52 * u, 20, z.mute, { f: HN, max: side * .94 });
+      const t = f ? f.streets.join(' × ') : 'no street writes it yet', m = f && d.all[f.city]; say(t, x + side / 2, y + side + 28 * u, 25, z.ink, { f: HN, w: 600, max: side * .94 }); if (m) say(m.name + (f.turn ? `, map turned ${Math.abs(f.turn)}°` : ''), x + side / 2, y + side + 52 * u, 20, z.mute, { f: HN, max: side * .94 });
     });
     count = P.filter(x => x.f).length; const nm = st.name.trim(); cap.title = P.map(x => x.k).join(' ') || nm; cap.sub = count ? `written by ${count === 1 ? 'one real place' : num(count) + ' real places'} on the map` : 'type a name: letters A to Z';
   }

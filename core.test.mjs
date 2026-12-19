@@ -101,16 +101,23 @@ test('a name from streets: a letter met again takes another street, and only A t
 test('the letters of streets are told apart: an A needs its bar, an L is not a J', async () => {
   const { SHAPES, strokesFar, cloud, far } = await import('./build_letters.mjs');
   for (const [k, s] of Object.entries(SHAPES)) assert.ok(far(cloud(s), cloud(s)) < 1e-9, k);
+  const { turn, PAIR } = await import('./build_letters.mjs'), [[tx, ty]] = turn([[Math.cos(Math.PI / 3), -Math.sin(Math.PI / 3)]], 30); assert.ok(Math.abs(tx) < 1e-9 && Math.abs(ty + 1) < 1e-9, 'a street leaning right stands up after a counterclockwise turn');
+  for (const k of ['R', 'B']) for (const p of PAIR[k]) { assert.ok(strokesFar(p.map(s => turn(s, 25)), p) > .1, k + ' leaning'); assert.ok(strokesFar(p.map(s => turn(turn(s, 25), -25)), p) < 1e-6); }
+  const { waist } = await import('./build_letters.mjs'); assert.ok(waist(PAIR.R[0], 'R', true) && waist(PAIR.R[1], 'R') && waist(PAIR.B[1], 'B'));
+  assert.ok(!waist([[[0, 0], [0, 1]], [[0, 0], [.6, .05], [.75, .3], [.8, 1]]], 'R'), 'an arch is no R'); assert.ok(!waist([[[0, 0], [0, 1]], [[0, 0], [.5, .1], [.7, .5], [.5, .9], [0, 1]]], 'B'), 'a D is no B');
+  for (const [k, p] of [['R', [[0, 0], [.9, .1], [.55, .5], [1, 1]]], ['B', [[0, 0], [.9, .1], [.55, .5], [1, .8], [0, 1]]]]) assert.ok(!waist([[[0, 0], [0, 1]], p], k), k + ': the waist stays far from the upright');
   const legs = [[[0, 1], [.5, 0]], [[.5, 0], [1, 1]]]; assert.ok(strokesFar(legs, SHAPES.A) > .12, 'a Λ is no A'); assert.ok(strokesFar([[[0, 1], [.5, 0], [1, 1]], [[.2, .62], [.8, .62]]], SHAPES.A) < .03);
   assert.ok(far(cloud(SHAPES.L), cloud(SHAPES.J)) > .05);
 });
 test('a name from streets is drawn letter by letter and names every city it borrows from', async () => {
   if (!have('data/letters.json')) return; const { draw } = await import('./core.mjs'), L = JSON.parse(fs.readFileSync(new URL('data/letters.json', import.meta.url))), all = Object.fromEntries(cities.map(c => [c.id, c]));
   for (const k of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') for (const f of L[k]) { assert.ok(all[f.city], f.city); assert.ok(f.strokes.length >= 1 && f.streets.length >= 1); }
-  const { REJECTED } = await import('./build_letters.mjs'); for (const k in L) for (const f of L[k]) assert.ok(!REJECTED.has(f.city + '/' + f.streets.join(' × ')), 'judged not to read as ' + k); assert.ok(L.Q.length >= 1);
+  const { REJECTED } = await import('./build_letters.mjs'); for (const k in L) for (const f of L[k]) assert.ok(!REJECTED.has(f.city + '/' + f.streets.join(' × ')), 'judged not to read as ' + k); const { CHOSEN } = await import('./build_letters.mjs'); for (const k in CHOSEN) assert.deepEqual(L[k].map(f => f.city + '/' + f.streets.join(' × ')), CHOSEN[k], k + ' is what was chosen by eye'); assert.ok(L.Q.length >= 1);
   const said = []; const pen = new Proxy({}, { get: (o, k) => k in o ? o[k] : k === 'measureText' ? t => ({ width: t.length * 9 }) : k === 'createLinearGradient' ? () => ({ addColorStop() {} }) : k === 'fillText' ? t => said.push(t) : () => {}, set: (o, k, v) => { o[k] = v; return true; } });
   const picks = spell('Olivia', L), n = draw(pen, 1800, 2400, { ...DEFAULT, mode: 'letters', name: 'Olivia' }, { picks, all });
   assert.equal(n, picks.filter(x => x.f).length); let line = said.find(t => t.includes('Overture'));
+  said.length = 0; draw(pen, 1800, 2400, { ...DEFAULT, mode: 'letters', name: 'R' }, { picks: [{ k: 'R', f: { ...L.I[0], turn: -17 } }], all }); assert.ok(said.some(t => t.endsWith(', map turned 17°')), 'a turned map says so');
+  const { TURN, TURNED } = await import('./build_letters.mjs'); for (const k in L) for (const f of L[k]) assert.ok(!f.turn || (TURNED.includes(k) && Math.abs(f.turn) <= TURN), `${k} is turned by ${f.turn}`); for (const k of TURNED) assert.ok(L[k].length >= 1, 'no find for ' + k);
   said.length = 0; assert.equal(draw(pen, 1800, 2400, { ...DEFAULT, mode: 'letters', name: 'Qo' }, { picks: spell('Qo', { ...L, Q: [] }), all }), 1); assert.ok(said.includes('no street writes it yet'));
   said.length = 0; draw(pen, 1800, 2400, { ...DEFAULT, mode: 'letters', name: 'Olivia' }, { picks, all }); line = said.find(t => t.includes('Overture'));
   for (const x of picks.filter(x => x.f)) { assert.ok(said.includes(all[x.f.city].name), x.f.city); assert.ok(line.includes(credit({ mode: 'doors' }, all[x.f.city]).replace(/ · via.*/, '')), x.f.city); }

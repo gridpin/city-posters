@@ -1,4 +1,4 @@
-// data/letters.json: for every letter A–Z, pieces of real streets of the 47 cities that are shaped like it. node build_letters.mjs   (about 5 minutes)
+// data/letters.json: for every letter A–Z, pieces of real streets of the 47 cities that are shaped like it. node build_letters.mjs   (about 16 minutes)
 // One street makes a one-stroke letter (L, O, S…); two streets that touch make the others (T, A, X…). Shapes are matched as clouds of points,
 // so the direction of a street and the order of two streets do not matter. Each find keeps the streets around it, drawn thin behind the letter.
 import fs from 'node:fs'; import { unpack, readCity } from './core.mjs';
@@ -23,13 +23,29 @@ const THREE = { A: [[[0, 1], [.5, 0]], [[.5, 0], [1, 1]], [[.22, .62], [.78, .62
   // R and B: an upright with one or two bowls on its right, and the leg of the R
   R: [[[0, 0], [0, 1]], [[0, 0], [.4, 0], ...arc(.4, .26, .35, .26, Math.PI / 2, -Math.PI / 2, 10).slice(1), [0, .52]], [[.3, .52], [.8, 1]]],
   B: [[[0, 0], [0, 1]], [[0, 0], [.4, 0], ...arc(.4, .24, .3, .24, Math.PI / 2, -Math.PI / 2, 10).slice(1), [0, .48]], [[0, .48], [.45, .48], ...arc(.45, .74, .35, .26, Math.PI / 2, -Math.PI / 2, 10).slice(1), [0, 1]]] };
+// R and B of two streets come in two makings each: the P with a leg or a bowl, and the upright with the rest in one street
+export const PAIR = { R: [SHAPES.R, [THREE.R[0], [...THREE.R[1].slice(0, -1), [.3, .52], [.8, 1]]]], B: [SHAPES.B, [THREE.B[0], [...THREE.B[1], ...THREE.B[2].slice(1)]]] };
+// no street of the 47 cities writes an R or a B with north straight up, so for these two the map may be turned, by this many degrees at most; the tile says by how much
+export const TURN = 30, TURNED = 'RB';
+/** Points turned counterclockwise on the page (y goes down) by so many degrees. */
+export const turn = (P, deg) => { const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return P.map(([x, y]) => [x * c + y * s, y * c - x * s]); };
+/** An R or a B is read by its waist: half way down, the bowl comes back to the upright (an arch does not). A B also starts and ends at the upright, and both its halves stick out.
+ *  S: standing strokes; the upright is the first, or the first stroke is the whole P. */
+export const waist = (S, k, whole = false) => {
+  const [x0, y0, x1, y1] = box(S.flat()), w = x1 - x0 || 1, h = y1 - y0 || 1; let rest = S.slice(1);
+  if (whole) { const p = S[0][0][1] > S[0].at(-1)[1] ? S[0] : [...S[0]].reverse(), top = p.reduce((b, v, i) => v[1] < p[b][1] ? i : b, 0); rest = [p.slice(Math.min(top, p.length - 2)), ...rest]; }
+  const Q = rest.flatMap(p => resample(p, 24)).map(([x, y]) => [(x - x0) / w, (y - y0) / h]), left = (a, b) => Math.min(9, ...Q.filter(q => q[1] >= a && q[1] <= b).map(q => q[0])), right = (a, b) => Math.max(-9, ...Q.filter(q => q[1] >= a && q[1] <= b).map(q => q[0]));
+  const mid = left(.35, .68); return k === 'R' ? mid < .5 && left(0, .25) < .4 && right(0, .5) > mid + .2 && right(.85, 1) > mid + .2 : mid < .45 && left(0, .25) < .4 && left(.75, 1) < .4 && right(0, .45) > mid + .25 && right(.55, 1) > mid + .25;
+};
 // LETTERS=QRB node build_letters.mjs: look for these letters only and keep the others of data/letters.json as they are
 const ONLY = process.env.LETTERS ? new Set(process.env.LETTERS) : null;
-// for trying: CITIES=praha,brno to look at a few cities, LOOSE=.05 to widen every threshold and see what stands just outside
+// for trying: CITIES=praha,brno to look at a few cities, LOOSE=.05 to widen every threshold and see what stands just outside, KEEP=24 to see more finds of a letter
 const CITIES = process.env.CITIES ? new Set(process.env.CITIES.split(',')) : null, LOOSE = +process.env.LOOSE || 0;
 // finds that pass the measure but do not read as the letter, judged by eye (18.12.2026): the measure cannot tell them apart
 export const REJECTED = new Set(['praha/Lovosická × Prosek', 'praha/Dejvice × K Matěji', 'brno/náměstí SNP × Černá Pole']);
-const KEEP = 6, N = 32;
+// R and B are chosen by eye among everything the measure lets through (18.12.2026), the best first: its order is not the order of a reader
+export const CHOSEN = {"R": ["toronto/Jubilee CRES × Strathburn BLVD × Weston RD", "praha/Prusická × Strašnice", "praha/Lhotka × Slepá I", "brno/Pohankova × náměstí Karla IV.", "berlin/Fasanenweg × Freiheit", "firenze/Assente Il Prato × Piazzale Di Porta Al Prato"], "B": ["sevilla/Calle Estacada Ochuela × Urbanizacion Aljamar Vii", "berlin/Auguststraße × Karlstraße × Mädewalder Weg"]};
+const KEEP = +process.env.KEEP || 6, N = 32;
 const len = P => { let s = 0; for (let i = 1; i < P.length; i++) s += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); return s; };
 const resample = (P, n) => { const D = [0]; for (let i = 1; i < P.length; i++) D.push(D[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); const L = D.at(-1), o = []; let j = 1; for (let k = 0; k < n; k++) { const s = L * k / (n - 1); while (j < P.length - 1 && D[j] < s) j++; const f = (s - D[j - 1]) / (D[j] - D[j - 1] || 1); o.push([P[j - 1][0] + (P[j][0] - P[j - 1][0]) * f, P[j - 1][1] + (P[j][1] - P[j - 1][1]) * f]); } return o; };
 const box = P => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const [x, y] of P) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return [x0, y0, x1, y1]; };
@@ -48,9 +64,9 @@ const dring = (A, B) => { const n = M - 1; let best = 1e9; for (let s = 0; s < n
 const dd = (A, B) => shut(B) ? dring(A, B) : dl(A, B);
 /** How far strokes are from a letter of as many strokes, best pairing of strokes. */
 export const strokesFar = (S, T) => { const A = inBox(S, box(S.flat())), B = inBox(T, box(T.flat())); const perm = A.length === 2 ? [[0, 1], [1, 0]] : [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]; return Math.min(...perm.map(p => p.reduce((s, j, i) => s + dd(A[i], B[j]), 0) / p.length)); };
-const TPL = Object.fromEntries(Object.entries(SHAPES).map(([k, v]) => [k, cloud(v)]));
+const TPL = Object.fromEntries(Object.entries(SHAPES).filter(([k]) => !ONLY || ONLY.has(k)).map(([k, v]) => [k, cloud(v)]));
 // a one-stroke street piece is compared point by point (faster, and it keeps an L from passing for a J); a closed letter starts anywhere
-const ONE = Object.fromEntries(Object.entries(SHAPES).filter(([, v]) => v.length === 1).map(([k, v]) => [k, unit(resample(v[0], N))]));
+const ONE = Object.fromEntries(Object.entries(SHAPES).filter(([k, v]) => v.length === 1 && (!ONLY || ONLY.has(k))).map(([k, v]) => [k, unit(resample(v[0], N))]));
 const line = (A, B) => { let a = 0, b = 0; for (let i = 0; i < N; i++) { a += Math.hypot(A[i][0] - B[i][0], A[i][1] - B[i][1]); b += Math.hypot(A[i][0] - B[N - 1 - i][0], A[i][1] - B[N - 1 - i][1]); } return Math.min(a, b) / N; };
 const ring = (A, B) => { let best = 1e9; for (let s = 0; s < N; s += 2) for (const dir of [1, -1]) { let d = 0; for (let i = 0; i < N; i++) { const q = B[((s + dir * i) % N + N) % N]; d += Math.hypot(A[i][0] - q[0], A[i][1] - q[1]); } best = Math.min(best, d / N); } return best; };
 
@@ -78,7 +94,7 @@ for (const meta of cities) { if (CITIES && !CITIES.has(meta.id)) continue;
     let near = 1e9; for (const [a, b] of [[u, v], [v, u]]) for (const p of [a.p[0], a.p.at(-1), a.p[a.p.length >> 1]]) for (const q of b.p) near = Math.min(near, Math.hypot(p[0] - q[0], p[1] - q[1])); if (near > 30) continue;
     const A = cloud([u.p, v.p]), names = [c.names[u.sn], c.names[v.sn]].sort();
     if (u.size > 30 && v.size > 30) { const H = hBar.get(g[i]); if (H) H.push(g[j]); else hBar.set(g[i], [g[j]]); const H2 = hBar.get(g[j]); if (H2) H2.push(g[i]); else hBar.set(g[j], [g[i]]); }
-    for (const [k, B] of Object.entries(TPL)) if (SHAPES[k].length === 2 && far(A, B) < .2) { const d = strokesFar([u.p, v.p], SHAPES[k]); if (d < .12 + LOOSE) offer(k, d, { key: meta.id + '/' + names.join(' × '), city: meta.id, streets: names, strokes: [u.p, v.p] }); }
+    for (const [k, B] of Object.entries(TPL)) if (SHAPES[k].length === 2 && !TURNED.includes(k) && far(A, B) < .2) { const d = strokesFar([u.p, v.p], SHAPES[k]); if (d < .12 + LOOSE) offer(k, d, { key: meta.id + '/' + names.join(' × '), city: meta.id, streets: names, strokes: [u.p, v.p] }); }
   }
   const up = w => { const [x0, y0, x1, y1] = w.b; return (x1 - x0) < (y1 - y0) * .25; }, flat = w => { const [x0, y0, x1, y1] = w.b; return (y1 - y0) < (x1 - x0) * .3; };
   for (const [bi, ts] of hBar) { const b = W[bi]; if (!flat(b)) continue; const ups = ts.filter(t => up(W[t]) && W[t].sn !== b.sn); for (let i = 0; i < ups.length; i++) for (let j = i + 1; j < ups.length; j++) { const p = W[ups[i]], q = W[ups[j]]; if (p.sn === q.sn) continue; const S = [p.p, q.p, b.p], d = strokesFar(S, SHAPES.H); if (d < .12) { const names = [...new Set([c.names[p.sn], c.names[b.sn], c.names[q.sn]])]; offer('H', d, { key: meta.id + '/' + names.join(' × '), city: meta.id, streets: names, strokes: S }); } } }
@@ -89,23 +105,32 @@ for (const meta of cities) { if (CITIES && !CITIES.has(meta.id)) continue;
     const arms = ts.map(t => [t, dir(W[t])]).filter(([t, a]) => a > 20 && a < 160 && !(a > 75 && a < 105) && W[t].sn !== b.sn);
     for (let i = 0; i < arms.length; i++) for (let j = i + 1; j < arms.length; j++) { const [pi, ta] = arms[i], [qi, tq] = arms[j]; if ((ta < 90) === (tq < 90) || W[pi].sn === W[qi].sn || !meet(pi, qi)) continue;
       const k = bar ? 'A' : 'K', S = [W[pi].p, W[qi].p, b.p], d = strokesFar(S, THREE[k]); if (d < .1) { const names = [...new Set([W[pi].sn, W[qi].sn, b.sn].map(x => c.names[x]))]; offer(k, d, { key: meta.id + '/' + names.join(' × '), city: meta.id, streets: names, strokes: S }); } } }
-  if (!ONLY || ONLY.has('R') || ONLY.has('B')) for (const [ui, ts] of hBar) { const u = W[ui], tu = dir(u); if (!(tu > 80 && tu < 100)) continue; const [ux0, uy0, ux1, uy1] = u.b, h = uy1 - uy0;
-    const side = ts.filter(t => { const [x0, y0, x1, y1] = W[t].b; return W[t].sn !== u.sn && x0 > ux0 - h * .15 && x1 < ux1 + h * 1.1 && y0 > uy0 - h * .15 && y1 < uy1 + h * .15; });
-    for (let i = 0; i < side.length; i++) for (let j = i + 1; j < side.length; j++) { const p = W[side[i]], q = W[side[j]]; if (p.sn === q.sn) continue; const S = [u.p, p.p, q.p];
-      for (const k of ['R', 'B']) { const d = strokesFar(S, THREE[k]); if (d < .1 + LOOSE) { const names = [...new Set([u.sn, p.sn, q.sn].map(x => c.names[x]))]; offer(k, d, { key: meta.id + '/' + names.join(' × '), city: meta.id, streets: names, strokes: S }); } } } }
+  // R and B: every straight street is tried as the upright, the map turned until it stands; the rest lies on its right and touches it or each other
+  const want = [...TURNED].filter(k => !ONLY || ONLY.has(k)); if (want.length) {
+    const give = (k, d, S, ids, deg) => { const names = [...new Set(ids.map(x => c.names[W[x].sn]))].sort(); offer(k, d, { key: meta.id + '/' + names.join(' × '), city: meta.id, streets: names, strokes: S, turn: deg }); };
+    const straight = p => Math.hypot(p[0][0] - p.at(-1)[0], p[0][1] - p.at(-1)[1]) / (len(p) || 1);
+    for (const [ui, ts] of hBar) { const u = W[ui], tu = dir(u); if (tu < 90 - TURN || tu > 90 + TURN) continue; const deg = 90 - tu, up = turn(u.p, deg), [ux0, uy0, ux1, uy1] = box(up), h = uy1 - uy0, mem = new Map();
+      const right = t => { let r = mem.get(t); if (r === undefined) { const p = turn(W[t].p, deg), [x0, y0, x1, y1] = box(p); r = W[t].sn !== u.sn && x0 > ux0 - h * .15 && x1 < ux1 + h && x1 > ux1 + h * .2 && y0 > uy0 - h * .15 && y1 < uy1 + h * .15 ? { t, p, st: straight(p) } : null; mem.set(t, r); } return r; };
+      for (const t of ts) { const a = right(t); if (!a || a.st > .9) continue;   // a bowl bends
+        for (const k of want) { const d = strokesFar([up, a.p], PAIR[k][1]); if (d < .18 + LOOSE && waist([up, a.p], k)) give(k, d, [up, a.p], [ui, t], deg); }
+        for (const t2 of new Set([...ts, ...hBar.get(t)])) { const b = right(t2); if (!b || W[t2].sn === W[t].sn) continue; const k = b.st > .9 ? 'R' : 'B'; if (!want.includes(k)) continue; const S = [up, a.p, b.p], d = strokesFar(S, THREE[k]); if (d < .18 + LOOSE && waist(S, k)) give(k, d, S, [ui, t, t2], deg); } } }
+    // the P in one street: its upright is not known, so a few turns are tried
+    for (const [i, ts] of hBar) { const u = W[i]; if (straight(u.p) > .7) continue; const P = [-30, -20, -10, 0, 10, 20, 30].map(g => [g, turn(u.p, g)]).filter(([, p]) => { const [x0, y0, x1, y1] = box(p); return y1 - y0 > (x1 - x0) * 1.1; }); if (!P.length) continue;
+      for (const t of ts) for (const [g, p] of P) { const q = turn(W[t].p, g); for (const k of want) { const d = strokesFar([p, q], PAIR[k][0]); if (d < .18 + LOOSE && waist([p, q], k, true)) give(k, d, [p, q], [i, t], g); } } }
+  }
   process.stderr.write(meta.id + ' ');
 }
 // the best finds of each letter, no more than two from one city; each with the streets around it, in a square of 1000 units around the letter
 const out = {}, byCity = {};
-for (const [k, l] of Object.entries(finds)) { const per = {}; out[k] = []; for (const f of l) { if (out[k].length >= KEEP) break; if ((per[f.city] = (per[f.city] || 0) + 1) > 2) continue; out[k].push(f); (byCity[f.city] ||= []).push(f); } }
+for (const [k, l0] of Object.entries(finds)) { const per = {}, l = CHOSEN[k] && !process.env.KEEP ? CHOSEN[k].map(key => { const f = l0.find(x => x.key === key); if (!f && !CITIES) console.error('not found again: ' + key); return f; }).filter(Boolean) : l0; out[k] = []; for (const f of l) { if (out[k].length >= KEEP) break; if ((per[f.city] = (per[f.city] || 0) + 1) > 2) continue; out[k].push(f); (byCity[f.city] ||= []).push(f); } }
 for (const [id, fs2] of Object.entries(byCity)) {
   const c = readCity(await unpack(`data/city/${id}.bin`, local));
   for (const f of fs2) {
     const [x0, y0, x1, y1] = box(f.strokes.flat()), s = Math.max(x1 - x0, y1 - y0) * 1.35, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, T = ([x, y]) => [Math.round((x - cx) / s * 1000 + 500), Math.round((y - cy) / s * 1000 + 500)];
-    const inn = ([x, y]) => x > -100 && x < 1100 && y > -100 && y < 1100, ctx = [];
-    for (const q of c.lines) { let n = 0; for (let j = 0; j < q.length; j += 3) if (inn(T([c.x[q[j]], -c.y[q[j]]]))) n++; if (n) ctx.push([n, q]); }
-    ctx.sort((a, b) => b[0] - a[0]); const around = ctx.slice(0, 70).map(([, q]) => resample(q.map(i => [c.x[i], -c.y[i]]), Math.max(2, Math.min(24, q.length))).map(T).flat());
-    f.out = { city: id, streets: f.streets, d: +f.d.toFixed(3), strokes: f.strokes.map(p => resample(p, Math.min(40, Math.max(8, p.length))).map(T).flat()), around };
+    const M2 = P => f.turn ? turn(P, f.turn) : P, inn = ([x, y]) => x > -100 && x < 1100 && y > -100 && y < 1100, ctx = [];
+    for (const q of c.lines) { let n = 0; for (let j = 0; j < q.length; j += 3) if (inn(T(M2([[c.x[q[j]], -c.y[q[j]]]])[0]))) n++; if (n) ctx.push([n, q]); }
+    ctx.sort((a, b) => b[0] - a[0]); const around = ctx.slice(0, 70).map(([, q]) => resample(M2(q.map(i => [c.x[i], -c.y[i]])), Math.max(2, Math.min(24, q.length))).map(T).flat());
+    f.out = { city: id, streets: f.streets, d: +f.d.toFixed(3), ...(Math.round(f.turn || 0) ? { turn: Math.round(f.turn) } : {}), strokes: f.strokes.map(p => resample(p, Math.min(40, Math.max(8, p.length))).map(T).flat()), around };
   }
 }
 const was = ONLY ? JSON.parse(fs.readFileSync(new URL('data/letters.json', here))) : {};
