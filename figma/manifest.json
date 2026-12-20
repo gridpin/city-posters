@@ -1,0 +1,13 @@
+{
+  "name": "City Posters",
+  "id": "gridpin-city-posters",
+  "api": "1.0.0",
+  "main": "code.js",
+  "ui": "ui.html",
+  "editorType": ["figma"],
+  "documentAccess": "dynamic-page",
+  "networkAccess": {
+    "allowedDomains": ["https://posters.gridpin.dev"],
+    "reasoning": "The plugin loads the file of the city you choose. Nothing from your document is sent."
+  }
+}

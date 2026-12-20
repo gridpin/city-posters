@@ -47,12 +47,27 @@ node --test core.test.mjs
 | `core.mjs` | reads the data files and draws the pictures; the styles are at the top |
 | `search.mjs`, `combo.mjs` | suggestions for cities, countries and names |
 | `app.mjs`, `index.html`, `theme.js` | the page |
+| `figma/` | the Figma plugin |
 | `data/city/paris.bin` | doors of one city: street, house number, point |
 | `data/cities.json`, `data/popular.json` | the list of cities and the names suggested for each country |
 
 The address of the other data files is `data-far` in the second line of `index.html`. Street names are in `data/name/<country>/<first two letters>.bin`.
 
 A data file is gzip: four bytes with the length of a JSON header, the header, then arrays of numbers. `unpack` and `readCity` in `core.mjs` read it in a dozen lines.
+
+## In Figma
+
+`figma/` is the same thing as a Figma plugin: it puts a poster into your file, with the streets as vector layers and the city name as text. To run it from this copy, open the Figma desktop app, choose Plugins → Development → Import plugin from manifest and point it at `figma/manifest.json`.
+
+After a change in `core.mjs` or in `figma/`, rebuild its window and run its tests:
+
+```bash
+node figma/build.mjs
+```
+
+```bash
+node --test figma/figma.test.mjs
+```
 
 ## Licences
 

@@ -275,6 +275,8 @@ export function draw(g, W, H, st, d, draft = false) {   // draft: a quick frame 
   if (st.mode === 'numbers' && !st.sub) { const x = W / 2 - 450 * u, y = T + 42 * u, r = g.createLinearGradient(x, 0, x + 900 * u, 0); ramp.forEach((c, i) => r.addColorStop(i / 5, c)); g.fillStyle = r; g.fillRect(x, y, 900 * u, 11 * u); stops.forEach((v, i) => say(i === 5 ? v + '+' : v || 1, x + 180 * u * i, y + 46 * u, 24, z.mute, { f: HN })); say(s, W / 2, T + 138 * u, 32, z.ink, { f: HN }); }
   else say(s, W / 2, T + 84 * u, st.mode === 'doors' && !st.sub ? 34 : 40, z.accent, { f: z.mono ? MONO : HN, w: st.mode === 'doors' && !st.sub ? 500 : 400, ls: st.mode === 'doors' && !st.sub ? 12 : 1 });
   // the maker's line stands on every picture, whatever the title; the sources go below it
+  // Figma's rules allow no advertisement inside a file: its plugin passes a source line that carries the name, and the maker's line is left out
+  if (d.source) { say(d.source, W / 2, H - 26 * u, 18, z.mute, { f: HN, ls: .5 }); g.restore(); return count; }
   const made = 'Made with GridPin', site = 'gridpin.dev', y = H - 66 * u; g.textAlign = 'left'; g.font = `600 ${27 * u}px ${HN}`; const w1 = g.measureText(made).width; g.font = `400 ${27 * u}px ${HN}`; const w2 = g.measureText(site).width, x = (W - w1 - 14 * u - w2) / 2;
   g.font = `600 ${27 * u}px ${HN}`; g.fillStyle = z.ink; g.fillText(made, x, y); g.font = `400 ${27 * u}px ${HN}`; g.fillStyle = z.accent; g.fillText(site, x + w1 + 14 * u, y);
   say(credit(st, M, d.meta2, used), W / 2, H - 26 * u, 18, z.mute, { f: HN, ls: .5 });
